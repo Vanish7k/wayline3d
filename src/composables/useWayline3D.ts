@@ -584,6 +584,8 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     previewRoute(wps);
     roaming.value = true;
     ensureDroneEntity();
+    const first = plannedPosAtTime(wps, 0);
+    (droneEntity as Cesium.Entity).position = Cesium.Cartesian3.fromDegrees(first.lon, first.lat, first.agl);
     droneEntity!.show = true;
 
     const T = routeTimeSeconds(wps);
