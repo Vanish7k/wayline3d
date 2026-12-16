@@ -309,6 +309,41 @@ input[type='range'] {
   display: none;
 }
 
+.pip {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10;
+  width: 340px;
+  height: 200px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+  background: #0b1322;
+}
+
+.pip-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.pip-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 19, 34, 0.82);
+  color: #94a3b8;
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.pip .cesium-viewer-bottom {
+  display: none;
+}
+
 @media (max-width: 640px) {
   .panel {
     width: 260px;

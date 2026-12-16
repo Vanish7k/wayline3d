@@ -1,6 +1,6 @@
 import { ref, computed, reactive, watch, onMounted, onUnmounted, type Ref } from 'vue';
 import * as Cesium from 'cesium';
-import { lineString, length } from '@turf/turf';
+import { lineString, length, bearing } from '@turf/turf';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import type { Waypoint, RouteDefaults } from '../types';
 import { DEFAULT_AGL, DEFAULT_SPEED, DEFAULT_PITCH } from '../types';
@@ -11,15 +11,20 @@ export interface Wayline3DOptions {
   initialView?: { lon: number; lat: number; height: number };
   /** 新航点的默认离地高度（米） */
   defaultHeight?: number;
+  /** 画中画（无人机 FPV）容器，传入后启用第二视图 */
+  pipContainer?: Ref<HTMLElement | null>;
+  /** 相机视场角（度） */
+  fov?: { horizontal: number; vertical: number };
 }
 
 const ORANGE = Cesium.Color.fromCssColorString('#ff6b35');
 const YELLOW = Cesium.Color.YELLOW;
+const FRUSTUM = Cesium.Color.fromCssColorString('#22d3ee');
 
 /**
  * wayline3D 核心模块：封装 Cesium 视图初始化、航点绘制、拖拽编辑、
- * 编号标注、自动连线，以及航线参数（速度 / 俯仰角 / 离地高度）的全局默认值。
- * 与具体 UI 解耦，可复用到任意页面。
+ * 编号标注、自动连线、航线参数（速度 / 俯仰角 / 离地高度），以及
+ * 无人机相机视锥体可视化与画中画（FPV）视图。
  */
 export function useWayline3D(container: Ref<HTMLElement | null>, options: Wayline3DOptions = {}) {
   const waypoints = ref<Waypoint[]>([]);
@@ -30,9 +35,15 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     gimbalPitch: DEFAULT_PITCH,
   });
 
+  const fovH = Cesium.Math.toRadians(options.fov?.horizontal ?? 70);
+  const fovV = Cesium.Math.toRadians(options.fov?.vertical ?? 50);
+
   let viewer: Cesium.Viewer | null = null;
+  let pipViewer: Cesium.Viewer | null = null;
   let handler: Cesium.ScreenSpaceEventHandler | null = null;
   let polylineEntity: Cesium.Entity | null = null;
+  let frustumPolygon: Cesium.Entity | null = null;
+  let frustumEdges: Cesium.Entity | null = null;
   let draggingId: number | null = null;
   let dragStarted = false;
   let mouseDownPos: Cesium.Cartesian2 | null = null;
@@ -43,6 +54,8 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     const line = lineString(waypoints.value.map((w) => [w.lon, w.lat]));
     return length(line, { units: 'kilometers' });
   });
+
+  const pipActive = computed(() => selectedId.value !== null);
 
   onMounted(() => {
     if (options.cesiumIonToken) {
@@ -78,17 +91,23 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     });
 
     initInteraction();
+    ensureFrustumEntities();
+    initPipViewer();
   });
 
   onUnmounted(() => {
     if (handler) handler.destroy();
     if (viewer) viewer.destroy();
+    if (pipViewer) pipViewer.destroy();
     handler = null;
     viewer = null;
+    pipViewer = null;
     polylineEntity = null;
+    frustumPolygon = null;
+    frustumEdges = null;
   });
 
-  // 航点变化时同步实体位置与选中样式
+  // 航点变化时同步实体位置、选中样式与画中画相机
   watch(
     waypoints,
     () => {
@@ -97,9 +116,16 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
         viewer.entities.remove(polylineEntity);
         polylineEntity = null;
       }
+      updatePipCamera();
     },
     { deep: true }
   );
+
+  watch(selectedId, () => updatePipCamera());
+
+  function getSelectedWaypoint(): Waypoint | null {
+    return waypoints.value.find((w) => w.id === selectedId.value) ?? null;
+  }
 
   function initInteraction() {
     if (!viewer) return;
@@ -260,6 +286,8 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     nextId = 1;
     if (viewer) viewer.entities.removeAll();
     polylineEntity = null;
+    ensureFrustumEntities();
+    updatePipCamera();
   }
 
   /** 全局 → 全部航点 */
@@ -273,7 +301,7 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
 
   /** 单航点 → 全局默认（双向联动的另一方向） */
   function syncSelectedToDefaults() {
-    const wp = waypoints.value.find((w) => w.id === selectedId.value);
+    const wp = getSelectedWaypoint();
     if (!wp) return;
     defaults.agl = wp.agl;
     defaults.speed = wp.speed;
@@ -282,11 +310,164 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
 
   /** 把选中航点恢复为全局默认值 */
   function resetSelectedToDefaults() {
-    const wp = waypoints.value.find((w) => w.id === selectedId.value);
+    const wp = getSelectedWaypoint();
     if (!wp) return;
     wp.agl = defaults.agl;
     wp.speed = defaults.speed;
     wp.gimbalPitch = defaults.gimbalPitch;
+  }
+
+  // ---------------- 视锥体 ----------------
+
+  function ensureFrustumEntities() {
+    if (!viewer || frustumPolygon) return;
+    frustumPolygon = viewer.entities.add({
+      id: 'frustum-polygon',
+      polygon: {
+        hierarchy: new Cesium.CallbackProperty(() => {
+          const wp = getSelectedWaypoint();
+          if (!wp) return new Cesium.PolygonHierarchy([]);
+          return new Cesium.PolygonHierarchy(computeFrustum(wp).corners);
+        }, false),
+        material: FRUSTUM.withAlpha(0.22),
+        outline: true,
+        outlineColor: FRUSTUM.withAlpha(0.7),
+        outlineWidth: 1,
+      },
+    });
+    frustumEdges = viewer.entities.add({
+      id: 'frustum-edges',
+      polyline: {
+        positions: new Cesium.CallbackProperty(() => {
+          const wp = getSelectedWaypoint();
+          if (!wp) return [];
+          const { camera, corners } = computeFrustum(wp);
+          const pos: Cesium.Cartesian3[] = [];
+          for (const c of corners) pos.push(camera, c);
+          return pos;
+        }, false),
+        width: 1.5,
+        material: FRUSTUM.withAlpha(0.55),
+      },
+    });
+  }
+
+  /** 计算某航点无人机相机视锥：朝向下一航点，俯仰角取 gimbalPitch */
+  function computeFrustum(wp: Waypoint): { camera: Cesium.Cartesian3; corners: Cesium.Cartesian3[] } {
+    const camera = Cesium.Cartesian3.fromDegrees(wp.lon, wp.lat, wp.agl);
+
+    const idx = waypoints.value.findIndex((w) => w.id === wp.id);
+    let target: Waypoint | null = null;
+    if (idx >= 0 && idx < waypoints.value.length - 1) target = waypoints.value[idx + 1];
+    else if (idx > 0) target = waypoints.value[idx - 1];
+
+    const headingDeg = target ? bearing([wp.lon, wp.lat], [target.lon, target.lat]) : 0;
+    const theta = Cesium.Math.toRadians(headingDeg);
+    const phi = Cesium.Math.toRadians(wp.gimbalPitch);
+
+    // 相机局部坐标系（ENU）：前向 L、右向 R、上向 up = R × L
+    const forward = new Cesium.Cartesian3(
+      Math.cos(phi) * Math.sin(theta),
+      Math.cos(phi) * Math.cos(theta),
+      Math.sin(phi)
+    );
+    const right = new Cesium.Cartesian3(Math.cos(theta), -Math.sin(theta), 0);
+    const up = Cesium.Cartesian3.cross(right, forward, new Cesium.Cartesian3());
+
+    const tanH = Math.tan(fovH / 2);
+    const tanV = Math.tan(fovV / 2);
+
+    const enuToFixed = Cesium.Transforms.eastNorthUpToFixedFrame(camera);
+
+    const toFixed = (v: Cesium.Cartesian3) =>
+      Cesium.Matrix4.multiplyByPointAsVector(enuToFixed, v, new Cesium.Cartesian3());
+
+    // 按影像四角顺序：左上、右上、右下、左下
+    const offsets: Array<[number, number]> = [
+      [-1, 1],
+      [1, 1],
+      [1, -1],
+      [-1, -1],
+    ];
+
+    const corners = offsets.map(([dx, dy]) => {
+      const dir = Cesium.Cartesian3.normalize(
+        Cesium.Cartesian3.add(
+          Cesium.Cartesian3.add(
+            forward,
+            Cesium.Cartesian3.multiplyByScalar(right, dx * tanH, new Cesium.Cartesian3()),
+            new Cesium.Cartesian3()
+          ),
+          Cesium.Cartesian3.multiplyByScalar(up, dy * tanV, new Cesium.Cartesian3()),
+          new Cesium.Cartesian3()
+        ),
+        new Cesium.Cartesian3()
+      );
+      return intersectGround(camera, toFixed(dir));
+    });
+
+    return { camera, corners };
+  }
+
+  function intersectGround(camera: Cesium.Cartesian3, dir: Cesium.Cartesian3): Cesium.Cartesian3 {
+    if (!viewer) return camera;
+    const ray = new Cesium.Ray(camera, dir);
+    const hit = viewer.scene.globe.pick(ray, viewer.scene);
+    if (Cesium.defined(hit)) return hit as Cesium.Cartesian3;
+    return Cesium.IntersectionTests.grazingAltitudeLocation(ray, viewer.scene.globe.ellipsoid);
+  }
+
+  // ---------------- 画中画（FPV） ----------------
+
+  function initPipViewer() {
+    const pipEl = options.pipContainer?.value;
+    if (!pipEl) return;
+    pipViewer = new Cesium.Viewer(pipEl, {
+      baseLayer: false,
+      animation: false,
+      timeline: false,
+      baseLayerPicker: false,
+      geocoder: false,
+      homeButton: false,
+      sceneModePicker: false,
+      navigationHelpButton: false,
+      fullscreenButton: false,
+      infoBox: false,
+      selectionIndicator: false,
+      skyBox: false,
+      skyAtmosphere: false,
+    });
+
+    if (!options.cesiumIonToken) {
+      pipViewer.imageryLayers.addImageryProvider(
+        new Cesium.OpenStreetMapImageryProvider({ url: 'https://tile.openstreetmap.org/' })
+      );
+    }
+
+    // 固定 FPV 视场角，禁用在画中画中的交互
+    pipViewer.camera.frustum.fov = fovV;
+    pipViewer.scene.screenSpaceCameraController.enableInputs = false;
+  }
+
+  function updatePipCamera() {
+    if (!pipViewer) return;
+    const wp = getSelectedWaypoint();
+    if (!wp) return;
+
+    const idx = waypoints.value.findIndex((w) => w.id === wp.id);
+    let target: Waypoint | null = null;
+    if (idx >= 0 && idx < waypoints.value.length - 1) target = waypoints.value[idx + 1];
+    else if (idx > 0) target = waypoints.value[idx - 1];
+    const headingDeg = target ? bearing([wp.lon, wp.lat], [target.lon, target.lat]) : 0;
+
+    pipViewer.camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(wp.lon, wp.lat, wp.agl),
+      orientation: {
+        heading: Cesium.Math.toRadians(headingDeg),
+        pitch: Cesium.Math.toRadians(wp.gimbalPitch),
+        roll: 0,
+      },
+    });
   }
 
   return {
@@ -294,6 +475,7 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     selectedId,
     defaults,
     routeDistanceKm,
+    pipActive,
     addWaypoint,
     removeWaypoint,
     clearAll,

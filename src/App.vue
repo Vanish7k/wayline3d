@@ -6,6 +6,7 @@ import { buildRouteKml, parseKml } from './kml';
 import type { Waypoint } from './types';
 
 const container = ref<HTMLDivElement | null>(null);
+const pipContainer = ref<HTMLDivElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 
 const {
@@ -13,6 +14,7 @@ const {
   selectedId,
   defaults,
   routeDistanceKm,
+  pipActive,
   addWaypoint,
   removeWaypoint,
   clearAll,
@@ -23,6 +25,7 @@ const {
 } = useWayline3D(container, {
   cesiumIonToken: CESIUM_ION_TOKEN,
   defaultHeight: 120,
+  pipContainer,
 });
 
 const selectedWaypoint = computed(
@@ -206,6 +209,13 @@ function formatCoord(v: number) {
         <p v-else class="wp-empty">还没有航点，点击地图开始绘制</p>
       </section>
     </aside>
+
+    <div class="pip">
+      <div ref="pipContainer" class="pip-canvas"></div>
+      <div class="pip-overlay" v-if="!pipActive">
+        <span>👁️ 点击航点查看无人机视角</span>
+      </div>
+    </div>
 
     <input ref="fileInput" type="file" accept=".kml" class="hidden-file" @change="onFileChange" />
   </div>
