@@ -78,7 +78,10 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
 
     if (!options.cesiumIonToken) {
       viewer.imageryLayers.addImageryProvider(
-        new Cesium.OpenStreetMapImageryProvider({ url: 'https://tile.openstreetmap.org/' })
+        new Cesium.ArcGisMapServerImageryProvider({
+          url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
+          enablePickFeatures: false,
+        })
       );
     } else {
       viewer.scene.setTerrain(new Cesium.Terrain(Cesium.CesiumTerrainProvider.fromIonAssetId(1)));
@@ -440,7 +443,10 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
 
     if (!options.cesiumIonToken) {
       pipViewer.imageryLayers.addImageryProvider(
-        new Cesium.OpenStreetMapImageryProvider({ url: 'https://tile.openstreetmap.org/' })
+        new Cesium.ArcGisMapServerImageryProvider({
+          url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
+          enablePickFeatures: false,
+        })
       );
     }
 
