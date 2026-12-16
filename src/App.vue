@@ -10,8 +10,10 @@ const container = ref<HTMLDivElement | null>(null);
 const pipContainer = ref<HTMLDivElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 
+const view = ref<'library' | 'editor'>('library');
 const routes = ref<SavedRoute[]>(getRoutes());
-const newRouteName = ref('');
+const editingRouteId = ref<string | null>(null);
+const routeName = ref('');
 
 const {
   waypoints,
@@ -44,18 +46,43 @@ function isOverride(wp: Waypoint): boolean {
   );
 }
 
-// 一键示例航线（含差异化参数，便于演示联动）
-function loadDemo() {
+// ---------------- 页面切换 ----------------
+
+function startNewRoute() {
   clearAll();
-  const demo: Array<[number, number, number, number, number]> = [
-    [104.058, 30.585, 110, 10, -60],
-    [104.072, 30.58, 130, 12, -45],
-    [104.08, 30.57, 120, 8, -70],
-    [104.074, 30.56, 140, 15, -50],
-    [104.06, 30.562, 115, 11, -60],
-  ];
-  demo.forEach(([lon, lat, agl, speed, pitch]) => addWaypoint(lon, lat, agl, speed, pitch));
+  editingRouteId.value = null;
+  routeName.value = '';
+  view.value = 'editor';
 }
+
+function startEditRoute(route: SavedRoute) {
+  importWaypoints(route.waypoints);
+  // 预置示例只作为模板：保存时会另存为一条新的用户航线
+  editingRouteId.value = route.preset ? null : route.id;
+  routeName.value = route.name;
+  view.value = 'editor';
+}
+
+function backToLibrary() {
+  clearAll();
+  view.value = 'library';
+}
+
+function saveCurrentRoute() {
+  if (waypoints.value.length < 2) {
+    alert('请先规划至少两个航点');
+    return;
+  }
+  const name = routeName.value.trim() || `航线 ${new Date().toLocaleTimeString('zh-CN')}`;
+  routes.value = saveRoute(name, waypoints.value, editingRouteId.value ?? undefined);
+  backToLibrary();
+}
+
+function removeRouteFromLibrary(id: string) {
+  routes.value = deleteRoute(id);
+}
+
+// ---------------- KML ----------------
 
 async function onFileChange(e: Event) {
   const input = e.target as HTMLInputElement;
@@ -102,42 +129,58 @@ function download(filename: string, content: string, mime: string) {
 function formatCoord(v: number) {
   return v.toFixed(5);
 }
-
-// ---------------- 航线库 ----------------
-
-function saveToLibrary() {
-  if (waypoints.value.length < 2) {
-    alert('请先规划至少两个航点');
-    return;
-  }
-  const name = newRouteName.value.trim() || `航线 ${new Date().toLocaleTimeString('zh-CN')}`;
-  routes.value = saveRoute(name, waypoints.value);
-  newRouteName.value = '';
-}
-
-function loadRoute(route: SavedRoute) {
-  importWaypoints(route.waypoints);
-}
-
-function removeRouteFromLibrary(id: string) {
-  routes.value = deleteRoute(id);
-}
 </script>
 
 <template>
   <div class="app">
     <div ref="container" class="cesium-container"></div>
 
-    <aside class="panel">
+    <!-- 航线库页面 -->
+    <aside v-if="view === 'library'" class="panel">
       <header class="panel-header">
         <h1 class="panel-title">wayline3D</h1>
-        <p class="panel-sub">航点航线绘制 + 航线参数 · Vue 3 + Cesium</p>
+        <p class="panel-sub">无人机航线管理 · 航线库</p>
+      </header>
+
+      <button class="btn btn-primary btn-block new-route" @click="startNewRoute">＋ 新建航线</button>
+
+      <section class="section">
+        <h2 class="section-title">航线库</h2>
+        <ul class="route-list" v-if="routes.length">
+          <li v-for="r in routes" :key="r.id" class="route-item" @click="startEditRoute(r)">
+            <div class="route-info">
+              <span class="route-name">{{ r.name }}</span>
+              <span class="route-meta">
+                <span v-if="r.preset" class="route-preset">示例</span>
+                {{ r.waypoints.length }} 航点
+              </span>
+            </div>
+            <button class="btn route-load" @click.stop="startEditRoute(r)">编辑</button>
+            <button v-if="!r.preset" class="wp-del" @click.stop="removeRouteFromLibrary(r.id)" title="删除">✕</button>
+          </li>
+        </ul>
+        <p v-else class="wp-empty">航线库为空，点击「新建航线」开始</p>
+      </section>
+
+      <div class="hint">
+        <p>🗂️ 选择一条航线编辑，或新建航线</p>
+      </div>
+    </aside>
+
+    <!-- 编辑器页面 -->
+    <aside v-else class="panel">
+      <header class="panel-header">
+        <div class="editor-top">
+          <button class="btn" @click="backToLibrary" title="返回航线库">←</button>
+          <input v-model="routeName" class="route-input editor-name" placeholder="航线名称" />
+          <button class="btn btn-primary" @click="saveCurrentRoute" :disabled="waypoints.length < 2">保存</button>
+        </div>
+        <p class="panel-sub">航点航线编辑 · 点击地图添加航点</p>
       </header>
 
       <div class="toolbar">
         <button class="btn" @click="fileInput?.click()" title="导入 KML 航线文件">导入 KML</button>
         <button class="btn" @click="exportKml" :disabled="waypoints.length < 2">导出 KML</button>
-        <button class="btn" @click="loadDemo">示例航线</button>
         <button class="btn btn-danger" @click="clearAll" :disabled="!waypoints.length">清空</button>
       </div>
 
@@ -232,36 +275,9 @@ function removeRouteFromLibrary(id: string) {
         </ul>
         <p v-else class="wp-empty">还没有航点，点击地图开始绘制</p>
       </section>
-
-      <section class="section">
-        <h2 class="section-title">航线库</h2>
-        <div class="route-save">
-          <input
-            v-model="newRouteName"
-            class="route-input"
-            placeholder="航线名称（可留空）"
-            @keyup.enter="saveToLibrary"
-          />
-          <button class="btn btn-primary" @click="saveToLibrary" :disabled="waypoints.length < 2">保存</button>
-        </div>
-        <ul class="route-list" v-if="routes.length">
-          <li v-for="r in routes" :key="r.id" class="route-item">
-            <div class="route-info">
-              <span class="route-name">{{ r.name }}</span>
-              <span class="route-meta">
-                <span v-if="r.preset" class="route-preset">示例</span>
-                {{ r.waypoints.length }} 航点
-              </span>
-            </div>
-            <button class="btn route-load" @click="loadRoute(r)">加载</button>
-            <button v-if="!r.preset" class="wp-del" @click="removeRouteFromLibrary(r.id)" title="删除">✕</button>
-          </li>
-        </ul>
-        <p v-else class="wp-empty">航线库为空</p>
-      </section>
     </aside>
 
-    <div class="pip">
+    <div class="pip" v-show="view === 'editor'">
       <div ref="pipContainer" class="pip-canvas"></div>
       <div class="pip-overlay" v-if="!pipActive">
         <span>👁️ 点击航点查看无人机视角</span>

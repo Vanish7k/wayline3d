@@ -65,15 +65,22 @@ export function getRoutes(): SavedRoute[] {
   return [...PRESET_ROUTES, ...loadUserRoutes()];
 }
 
-export function saveRoute(name: string, waypoints: Waypoint[]): SavedRoute[] {
+export function saveRoute(name: string, waypoints: Waypoint[], existingId?: string): SavedRoute[] {
   const userRoutes = loadUserRoutes();
-  const route: SavedRoute = {
-    id: uid(),
-    name,
-    waypoints: waypoints.map((w) => ({ ...w })),
-    createdAt: Date.now(),
-  };
-  userRoutes.unshift(route);
+  const existing = existingId ? userRoutes.find((r) => r.id === existingId) : undefined;
+  if (existing) {
+    existing.name = name;
+    existing.waypoints = waypoints.map((w) => ({ ...w }));
+    existing.createdAt = Date.now();
+  } else {
+    const route: SavedRoute = {
+      id: uid(),
+      name,
+      waypoints: waypoints.map((w) => ({ ...w })),
+      createdAt: Date.now(),
+    };
+    userRoutes.unshift(route);
+  }
   persistUserRoutes(userRoutes);
   return [...PRESET_ROUTES, ...userRoutes];
 }

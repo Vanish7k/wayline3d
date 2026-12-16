@@ -383,6 +383,27 @@ input[type='range'] {
   flex: 0 0 auto;
 }
 
+.new-route {
+  margin-bottom: 12px;
+}
+
+.editor-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.editor-top .btn {
+  flex: 0 0 auto;
+  padding: 8px 10px;
+}
+
+.editor-name {
+  flex: 1;
+  min-width: 0;
+}
+
 .pip {
   position: absolute;
   right: 16px;
