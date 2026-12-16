@@ -309,6 +309,80 @@ input[type='range'] {
   display: none;
 }
 
+.route-save {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.route-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 12px;
+}
+
+.route-input::placeholder {
+  color: #64748b;
+}
+
+.route-list {
+  list-style: none;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.route-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.route-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.route-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.route-name {
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.route-meta {
+  font-size: 10px;
+  color: #94a3b8;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.route-preset {
+  color: #7dd3fc;
+  background: rgba(34, 211, 238, 0.12);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.route-load {
+  flex: 0 0 auto;
+}
+
 .pip {
   position: absolute;
   right: 16px;

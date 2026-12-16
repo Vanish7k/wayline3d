@@ -3,11 +3,15 @@ import { ref, computed } from 'vue';
 import { useWayline3D } from './composables/useWayline3D';
 import { CESIUM_ION_TOKEN } from './config';
 import { buildRouteKml, parseKml } from './kml';
+import { getRoutes, saveRoute, deleteRoute, type SavedRoute } from './routeLibrary';
 import type { Waypoint } from './types';
 
 const container = ref<HTMLDivElement | null>(null);
 const pipContainer = ref<HTMLDivElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
+
+const routes = ref<SavedRoute[]>(getRoutes());
+const newRouteName = ref('');
 
 const {
   waypoints,
@@ -97,6 +101,26 @@ function download(filename: string, content: string, mime: string) {
 
 function formatCoord(v: number) {
   return v.toFixed(5);
+}
+
+// ---------------- 航线库 ----------------
+
+function saveToLibrary() {
+  if (waypoints.value.length < 2) {
+    alert('请先规划至少两个航点');
+    return;
+  }
+  const name = newRouteName.value.trim() || `航线 ${new Date().toLocaleTimeString('zh-CN')}`;
+  routes.value = saveRoute(name, waypoints.value);
+  newRouteName.value = '';
+}
+
+function loadRoute(route: SavedRoute) {
+  importWaypoints(route.waypoints);
+}
+
+function removeRouteFromLibrary(id: string) {
+  routes.value = deleteRoute(id);
 }
 </script>
 
@@ -207,6 +231,33 @@ function formatCoord(v: number) {
           </li>
         </ul>
         <p v-else class="wp-empty">还没有航点，点击地图开始绘制</p>
+      </section>
+
+      <section class="section">
+        <h2 class="section-title">航线库</h2>
+        <div class="route-save">
+          <input
+            v-model="newRouteName"
+            class="route-input"
+            placeholder="航线名称（可留空）"
+            @keyup.enter="saveToLibrary"
+          />
+          <button class="btn btn-primary" @click="saveToLibrary" :disabled="waypoints.length < 2">保存</button>
+        </div>
+        <ul class="route-list" v-if="routes.length">
+          <li v-for="r in routes" :key="r.id" class="route-item">
+            <div class="route-info">
+              <span class="route-name">{{ r.name }}</span>
+              <span class="route-meta">
+                <span v-if="r.preset" class="route-preset">示例</span>
+                {{ r.waypoints.length }} 航点
+              </span>
+            </div>
+            <button class="btn route-load" @click="loadRoute(r)">加载</button>
+            <button v-if="!r.preset" class="wp-del" @click="removeRouteFromLibrary(r.id)" title="删除">✕</button>
+          </li>
+        </ul>
+        <p v-else class="wp-empty">航线库为空</p>
       </section>
     </aside>
 
