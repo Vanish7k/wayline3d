@@ -4,6 +4,7 @@ import { lineString, length, bearing } from '@turf/turf';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import type { Waypoint, RouteDefaults } from '../types';
 import { DEFAULT_AGL, DEFAULT_SPEED, DEFAULT_PITCH } from '../types';
+import { routeTimeSeconds, plannedPosAtTime } from '../simulate';
 
 export interface Wayline3DOptions {
   cesiumIonToken?: string;
@@ -20,6 +21,7 @@ export interface Wayline3DOptions {
 const ORANGE = Cesium.Color.fromCssColorString('#ff6b35');
 const YELLOW = Cesium.Color.YELLOW;
 const FRUSTUM = Cesium.Color.fromCssColorString('#22d3ee');
+const PREVIEW = Cesium.Color.fromCssColorString('#4ade80');
 
 /**
  * wayline3D 核心模块：封装 Cesium 视图初始化、航点绘制、拖拽编辑、
@@ -44,6 +46,10 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
   let polylineEntity: Cesium.Entity | null = null;
   let frustumPolygon: Cesium.Entity | null = null;
   let frustumEdges: Cesium.Entity | null = null;
+  let previewPointEntities: Cesium.Entity[] = [];
+  let previewPolylineEntity: Cesium.Entity | null = null;
+  let droneEntity: Cesium.Entity | null = null;
+  let roamAnimId: number | null = null;
   let draggingId: number | null = null;
   let dragStarted = false;
   let mouseDownPos: Cesium.Cartesian2 | null = null;
@@ -56,6 +62,8 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
   });
 
   const pipActive = computed(() => selectedId.value !== null);
+  const previewing = ref(false);
+  const roaming = ref(false);
 
   onMounted(() => {
     if (options.cesiumIonToken) {
@@ -99,6 +107,7 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
   });
 
   onUnmounted(() => {
+    stopRoam();
     if (handler) handler.destroy();
     if (viewer) viewer.destroy();
     if (pipViewer) pipViewer.destroy();
@@ -108,6 +117,7 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     polylineEntity = null;
     frustumPolygon = null;
     frustumEdges = null;
+    droneEntity = null;
   });
 
   // 航点变化时同步实体位置、选中样式与画中画相机
@@ -284,11 +294,15 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
   }
 
   function clearAll() {
+    clearPreview();
     waypoints.value = [];
     selectedId.value = null;
     nextId = 1;
     if (viewer) viewer.entities.removeAll();
     polylineEntity = null;
+    frustumPolygon = null;
+    frustumEdges = null;
+    droneEntity = null;
     ensureFrustumEntities();
     updatePipCamera();
   }
@@ -476,12 +490,140 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     });
   }
 
+  // ---------------- 预览 / 漫游 ----------------
+
+  function previewRoute(wps: Waypoint[]) {
+    if (!viewer || wps.length === 0) return;
+    clearPreview();
+    previewPointEntities = wps.map((wp, i) =>
+      viewer!.entities.add({
+        id: `preview-wp-${i}`,
+        position: Cesium.Cartesian3.fromDegrees(wp.lon, wp.lat, wp.agl),
+        point: {
+          pixelSize: 8,
+          color: PREVIEW,
+          outlineColor: Cesium.Color.WHITE,
+          outlineWidth: 2,
+          heightReference: Cesium.HeightReference.NONE,
+        },
+        label: {
+          text: String(i + 1),
+          font: 'bold 12px sans-serif',
+          fillColor: Cesium.Color.WHITE,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          outlineColor: Cesium.Color.fromCssColorString('#14532d'),
+          outlineWidth: 3,
+          pixelOffset: new Cesium.Cartesian2(0, -18),
+        },
+      })
+    );
+    if (wps.length >= 2) {
+      previewPolylineEntity = viewer.entities.add({
+        id: 'preview-polyline',
+        polyline: {
+          positions: wps.map((wp) => Cesium.Cartesian3.fromDegrees(wp.lon, wp.lat, wp.agl)),
+          width: 3,
+          material: PREVIEW,
+        },
+      });
+    }
+    previewing.value = true;
+    flyToRoute(wps);
+  }
+
+  function clearPreview() {
+    stopRoam();
+    if (viewer) {
+      for (const e of previewPointEntities) viewer.entities.remove(e);
+      if (previewPolylineEntity) viewer.entities.remove(previewPolylineEntity);
+    }
+    previewPointEntities = [];
+    previewPolylineEntity = null;
+    previewing.value = false;
+  }
+
+  function flyToRoute(wps: Waypoint[]) {
+    if (!viewer || wps.length === 0) return;
+    const positions = wps.map((wp) => Cesium.Cartesian3.fromDegrees(wp.lon, wp.lat, wp.agl));
+    const sphere = Cesium.BoundingSphere.fromPoints(positions);
+    viewer.camera.flyToBoundingSphere(sphere, {
+      offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-40), Math.max(sphere.radius * 2, 800) + 400),
+      duration: 1.5,
+    });
+  }
+
+  function ensureDroneEntity() {
+    if (droneEntity || !viewer) return;
+    droneEntity = viewer.entities.add({
+      id: 'roam-drone',
+      point: {
+        pixelSize: 10,
+        color: YELLOW,
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 1,
+        heightReference: Cesium.HeightReference.NONE,
+      },
+      label: {
+        text: 'DRONE',
+        font: 'bold 12px sans-serif',
+        fillColor: YELLOW,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 2,
+        pixelOffset: new Cesium.Cartesian2(0, -18),
+      },
+    });
+  }
+
+  function roamRoute(wps: Waypoint[]) {
+    if (!viewer || wps.length < 2) return;
+    if (roaming.value) {
+      stopRoam();
+      return;
+    }
+    previewRoute(wps);
+    roaming.value = true;
+    ensureDroneEntity();
+    droneEntity!.show = true;
+
+    const T = routeTimeSeconds(wps);
+    const start = performance.now();
+    const duration = Math.min(60000, Math.max(5000, T * 1000));
+
+    const step = (now: number) => {
+      const p = Math.min((now - start) / duration, 1);
+      const pos = plannedPosAtTime(wps, p * T);
+      (droneEntity as Cesium.Entity).position = Cesium.Cartesian3.fromDegrees(pos.lon, pos.lat, pos.agl);
+      viewer!.camera.lookAt(
+        (droneEntity as Cesium.Entity).position as Cesium.Cartesian3,
+        new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-35), 600)
+      );
+      if (p < 1) {
+        roamAnimId = requestAnimationFrame(step);
+      } else {
+        roaming.value = false;
+      }
+    };
+    roamAnimId = requestAnimationFrame(step);
+  }
+
+  function stopRoam() {
+    if (roamAnimId !== null) {
+      cancelAnimationFrame(roamAnimId);
+      roamAnimId = null;
+    }
+    roaming.value = false;
+    if (droneEntity) droneEntity.show = false;
+  }
+
   return {
     waypoints,
     selectedId,
     defaults,
     routeDistanceKm,
     pipActive,
+    previewing,
+    roaming,
     addWaypoint,
     removeWaypoint,
     clearAll,
@@ -489,5 +631,8 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     applyDefaultsToAll,
     syncSelectedToDefaults,
     resetSelectedToDefaults,
+    previewRoute,
+    roamRoute,
+    clearPreview,
   };
 }

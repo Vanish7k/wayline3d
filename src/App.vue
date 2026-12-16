@@ -21,6 +21,8 @@ const {
   defaults,
   routeDistanceKm,
   pipActive,
+  previewing,
+  roaming,
   addWaypoint,
   removeWaypoint,
   clearAll,
@@ -28,6 +30,9 @@ const {
   applyDefaultsToAll,
   syncSelectedToDefaults,
   resetSelectedToDefaults,
+  previewRoute,
+  roamRoute,
+  clearPreview,
 } = useWayline3D(container, {
   cesiumIonToken: CESIUM_ION_TOKEN,
   defaultHeight: 120,
@@ -147,16 +152,20 @@ function formatCoord(v: number) {
       <section class="section">
         <h2 class="section-title">航线库</h2>
         <ul class="route-list" v-if="routes.length">
-          <li v-for="r in routes" :key="r.id" class="route-item" @click="startEditRoute(r)">
-            <div class="route-info">
+          <li v-for="r in routes" :key="r.id" class="route-item">
+            <div class="route-main" @click="startEditRoute(r)">
               <span class="route-name">{{ r.name }}</span>
-              <span class="route-meta">
-                <span v-if="r.preset" class="route-preset">示例</span>
-                {{ r.waypoints.length }} 航点
-              </span>
+              <button v-if="!r.preset" class="wp-del" @click.stop="removeRouteFromLibrary(r.id)" title="删除">✕</button>
             </div>
-            <button class="btn route-load" @click.stop="startEditRoute(r)">编辑</button>
-            <button v-if="!r.preset" class="wp-del" @click.stop="removeRouteFromLibrary(r.id)" title="删除">✕</button>
+            <div class="route-meta">
+              <span v-if="r.preset" class="route-preset">示例</span>
+              {{ r.waypoints.length }} 航点
+            </div>
+            <div class="route-actions">
+              <button class="btn" @click.stop="previewRoute(r.waypoints)">预览</button>
+              <button class="btn" @click.stop="roamRoute(r.waypoints)">{{ roaming ? '停止' : '漫游' }}</button>
+              <button class="btn btn-primary" @click.stop="startEditRoute(r)">编辑</button>
+            </div>
           </li>
         </ul>
         <p v-else class="wp-empty">航线库为空，点击「新建航线」开始</p>

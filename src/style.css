@@ -338,10 +338,10 @@ input[type='range'] {
 
 .route-item {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 6px;
-  border-radius: 6px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: 8px;
   font-size: 12px;
 }
 
@@ -349,12 +349,12 @@ input[type='range'] {
   background: rgba(255, 255, 255, 0.05);
 }
 
-.route-info {
-  flex: 1;
-  min-width: 0;
+.route-main {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
 }
 
 .route-name {
@@ -362,6 +362,7 @@ input[type='range'] {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-weight: 600;
 }
 
 .route-meta {
@@ -379,8 +380,15 @@ input[type='range'] {
   border-radius: 4px;
 }
 
-.route-load {
-  flex: 0 0 auto;
+.route-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.route-actions .btn {
+  flex: 1;
+  padding: 6px 4px;
+  font-size: 11px;
 }
 
 .new-route {
