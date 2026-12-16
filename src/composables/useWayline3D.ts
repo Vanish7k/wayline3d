@@ -78,9 +78,9 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
 
     if (!options.cesiumIonToken) {
       viewer.imageryLayers.addImageryProvider(
-        new Cesium.ArcGisMapServerImageryProvider({
-          url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
-          enablePickFeatures: false,
+        new Cesium.UrlTemplateImageryProvider({
+          url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          credit: 'Esri, Maxar, Earthstar Geographics',
         })
       );
     } else {
@@ -443,9 +443,9 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
 
     if (!options.cesiumIonToken) {
       pipViewer.imageryLayers.addImageryProvider(
-        new Cesium.ArcGisMapServerImageryProvider({
-          url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
-          enablePickFeatures: false,
+        new Cesium.UrlTemplateImageryProvider({
+          url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          credit: 'Esri, Maxar, Earthstar Geographics',
         })
       );
     }
