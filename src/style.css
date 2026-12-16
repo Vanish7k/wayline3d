@@ -1,0 +1,323 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+}
+
+.app {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.cesium-container {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.cesium-viewer-bottom {
+  left: 320px;
+}
+
+.panel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  width: 320px;
+  height: 100%;
+  overflow-y: auto;
+  padding: 18px 16px 28px;
+  background: rgba(13, 20, 34, 0.94);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+  box-shadow: 12px 0 40px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(8px);
+}
+
+.panel-header {
+  margin-bottom: 12px;
+}
+
+.panel-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: #ff6b35;
+  letter-spacing: 0.3px;
+}
+
+.panel-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.toolbar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.hint {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: rgba(255, 107, 53, 0.1);
+  border-left: 3px solid #ff6b35;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #cbd5e1;
+}
+
+.stats {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.stat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+}
+
+.stat-num {
+  font-size: 20px;
+  font-weight: 700;
+  color: #ff6b35;
+}
+
+.stat-label {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.section {
+  margin-bottom: 14px;
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+}
+
+.section-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.row {
+  margin: 8px 0;
+}
+
+.row-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-bottom: 5px;
+}
+
+.row-label .val {
+  color: #ff6b35;
+  font-weight: 700;
+}
+
+input[type='range'] {
+  width: 100%;
+  accent-color: #ff6b35;
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  background: rgba(255, 107, 53, 0.18);
+  color: #ffb28a;
+  margin-bottom: 8px;
+}
+
+.badge-eq {
+  background: rgba(34, 211, 238, 0.14);
+  color: #7dd3fc;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.btn {
+  flex: 1;
+  padding: 8px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: #ff6b35;
+  border-color: #ff6b35;
+  color: #fff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #ff7f4d;
+}
+
+.btn-danger {
+  color: #fca5a5;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.2);
+  border-color: #f87171;
+}
+
+.btn-block {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.wp-list {
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.wp-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.wp-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.wp-item.active {
+  background: rgba(255, 107, 53, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 107, 53, 0.4);
+}
+
+.wp-id {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ff6b35;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.wp-coord {
+  flex: 1;
+  font-family: 'SF Mono', 'Consolas', monospace;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.wp-tag {
+  font-size: 10px;
+  color: #7dd3fc;
+  background: rgba(34, 211, 238, 0.1);
+  padding: 2px 5px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.wp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff6b35;
+  flex-shrink: 0;
+}
+
+.wp-del {
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.wp-del:hover {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+}
+
+.wp-empty {
+  font-size: 12px;
+  color: #64748b;
+  text-align: center;
+  padding: 12px 0;
+}
+
+.hidden-file {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .panel {
+    width: 260px;
+    padding: 14px 12px;
+  }
+  .cesium-viewer-bottom {
+    left: 0;
+  }
+  .toolbar {
+    grid-template-columns: 1fr;
+  }
+}
