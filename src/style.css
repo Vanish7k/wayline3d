@@ -528,8 +528,8 @@ input[type='range'] {
 .pip {
   position: absolute;
   right: 16px;
-  bottom: 16px;
-  z-index: 10;
+  top: 16px;
+  z-index: 30;
   width: 340px;
   height: 200px;
   border-radius: 10px;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useWayline3D } from './composables/useWayline3D';
 import { CESIUM_ION_TOKEN } from './config';
 import { buildRouteKml, parseKml } from './kml';
@@ -23,6 +23,7 @@ const {
   pipActive,
   previewing,
   roamState,
+  editable,
   addWaypoint,
   removeWaypoint,
   clearAll,
@@ -47,6 +48,15 @@ const {
 
 const selectedWaypoint = computed(
   () => waypoints.value.find((w) => w.id === selectedId.value) ?? null
+);
+
+// 只有编辑器页面允许在地图上新增/拖拽航点，航线库页面只能预览与漫游
+watch(
+  view,
+  (v) => {
+    editable.value = v === 'editor';
+  },
+  { immediate: true }
 );
 
 function isOverride(wp: Waypoint): boolean {
@@ -375,7 +385,7 @@ function formatCoord(v: number) {
       </div>
     </div>
 
-    <div class="pip" v-show="view === 'editor'">
+    <div class="pip" v-show="view === 'editor' || roamState.active">
       <div ref="pipContainer" class="pip-canvas"></div>
       <div class="pip-overlay" v-if="!pipActive">
         <span>👁️ 点击航点查看无人机视角</span>

@@ -61,8 +61,13 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     return length(line, { units: 'kilometers' });
   });
 
-  const pipActive = computed(() => selectedId.value !== null);
+  /** 漫游期间画中画用的无人机实时位姿 */
+  const roamPip = ref<{ lon: number; lat: number; agl: number; heading: number; pitch: number } | null>(null);
+  const pipActive = computed(() => selectedId.value !== null || roamPip.value !== null);
   const previewing = ref(false);
+
+  /** 是否允许在地图上新增/拖拽航点（航线库预览、漫游时必须关闭） */
+  const editable = ref(true);
 
   /** 漫游相机模式：跟随 / 第一人称 / 自由 */
   type RoamCameraMode = 'chase' | 'fpv' | 'free';
@@ -110,6 +115,9 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
         new Cesium.UrlTemplateImageryProvider({
           url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
           credit: 'Esri, Maxar, Earthstar Geographics',
+          // 低空第一视角需要的层级很深，超出影像覆盖层级会 404 导致整屏空白，
+          // 这里限制最大层级让 Cesium 复用低层级瓦片放大显示
+          maximumLevel: 18,
         })
       );
     } else {
@@ -174,6 +182,8 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
         selectWaypoint(ent.id);
         return;
       }
+      // 航线库预览 / 漫游状态下不允许新增航点
+      if (!editable.value) return;
       const cartesian = viewer.camera.pickEllipsoid(movement.position, viewer.scene.globe.ellipsoid);
       if (cartesian) {
         const carto = Cesium.Cartographic.fromCartesian(cartesian);
@@ -189,6 +199,7 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
       if (!viewer) return;
       mouseDownPos = movement.position.clone();
       dragStarted = false;
+      if (!editable.value) return;
       const picked = viewer.scene.pick(movement.position);
       const ent = picked?.id;
       if (ent instanceof Cesium.Entity && typeof ent.id === 'number' && ent.point) {
@@ -481,6 +492,9 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
         new Cesium.UrlTemplateImageryProvider({
           url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
           credit: 'Esri, Maxar, Earthstar Geographics',
+          // 低空第一视角需要的层级很深，超出影像覆盖层级会 404 导致整屏空白，
+          // 这里限制最大层级让 Cesium 复用低层级瓦片放大显示
+          maximumLevel: 18,
         })
       );
     }
@@ -490,8 +504,30 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     pipViewer.scene.screenSpaceCameraController.enableInputs = false;
   }
 
+  /** 画中画容器由隐藏变为可见后，需要重新计算画布尺寸 */
+  function refreshPipSize() {
+    requestAnimationFrame(() => {
+      if (pipViewer) pipViewer.resize();
+    });
+  }
+
   function updatePipCamera() {
     if (!pipViewer) return;
+
+    // 漫游中：画中画跟随无人机（机头朝向 + 云台俯仰）
+    if (roamPip.value) {
+      const r = roamPip.value;
+      pipViewer.camera.setView({
+        destination: Cesium.Cartesian3.fromDegrees(r.lon, r.lat, Math.max(r.agl, 2)),
+        orientation: {
+          heading: Cesium.Math.toRadians(r.heading),
+          pitch: Cesium.Math.toRadians(r.pitch),
+          roll: 0,
+        },
+      });
+      return;
+    }
+
     const wp = getSelectedWaypoint();
     if (!wp) return;
 
@@ -623,6 +659,7 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
 
     applyRoamFrame(0);
+    refreshPipSize();
     lastFrameTs = performance.now();
     scheduleRoam();
   }
@@ -661,7 +698,8 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
   function applyRoamFrame(t: number) {
     if (!viewer || !droneEntity || roamWps.length < 2) return;
     const s = sampleRoute(roamWps, t);
-    const pos = Cesium.Cartesian3.fromDegrees(s.lon, s.lat, s.agl);
+    const agl = Number.isFinite(s.agl) ? s.agl : 100;
+    const pos = Cesium.Cartesian3.fromDegrees(s.lon, s.lat, agl);
     if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) {
       stopRoam();
       return;
@@ -673,12 +711,25 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     roamState.segIndex = s.index + 1;
 
     const heading = Cesium.Math.toRadians(s.heading);
-    const pitch = Cesium.Math.toRadians(s.index < roamWps.length - 1 ? roamWps[s.index].gimbalPitch : -45);
+    const pitchDeg = s.index < roamWps.length - 1 ? roamWps[s.index].gimbalPitch : -45;
+    const pitch = Cesium.Math.toRadians(Number.isFinite(pitchDeg) ? pitchDeg : -45);
+
+    // 画中画（右上角飞机视角）跟随无人机
+    roamPip.value = {
+      lon: s.lon,
+      lat: s.lat,
+      agl: Math.max(s.agl, 2),
+      heading: s.heading,
+      pitch: Number.isFinite(pitchDeg) ? pitchDeg : -45,
+    };
+    updatePipCamera();
 
     if (roamState.cameraMode === 'chase') {
       viewer.camera.lookAt(pos, new Cesium.HeadingPitchRange(heading, Cesium.Math.toRadians(-35), 500));
     } else if (roamState.cameraMode === 'fpv') {
-      viewer.camera.setView({ destination: pos, orientation: { heading, pitch, roll: 0 } });
+      // 主视图进入机头视角；高度过低时抬高，避免贴地导致瓦片无法加载
+      const eye = Cesium.Cartesian3.fromDegrees(s.lon, s.lat, Math.max(agl, 8));
+      viewer.camera.setView({ destination: eye, orientation: { heading, pitch, roll: 0 } });
     }
     // free：不接管相机，由用户自由操作
   }
@@ -738,9 +789,11 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     roamState.elapsed = 0;
     roamState.progress = 0;
     roamWps = [];
+    roamPip.value = null;
     if (droneEntity) droneEntity.show = false;
     // 解除 lookAt 锁定的相机参考系，恢复正常自由视角
     if (viewer) viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+    updatePipCamera();
   }
 
   return {
@@ -752,6 +805,7 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     previewing,
     roaming,
     roamState,
+    editable,
     addWaypoint,
     removeWaypoint,
     clearAll,
