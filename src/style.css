@@ -391,6 +391,119 @@ input[type='range'] {
   font-size: 11px;
 }
 
+/* ---------------- 漫游控制台 ---------------- */
+
+.roam-control {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 340px));
+  min-width: 360px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  color: #e2e8f0;
+  font-size: 12px;
+  z-index: 20;
+}
+
+.rc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.rc-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.rc-seg {
+  color: #7dd3fc;
+  background: rgba(34, 211, 238, 0.12);
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+
+.rc-readout {
+  margin-left: auto;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-exit {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 4px;
+}
+
+.rc-exit:hover {
+  color: #f8fafc;
+}
+
+.rc-progress {
+  width: 100%;
+  margin: 2px 0 4px;
+  accent-color: #ff6b35;
+  cursor: pointer;
+}
+
+.rc-times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 10px;
+}
+
+.rc-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rc-actions .btn {
+  padding: 6px 10px;
+  font-size: 11px;
+}
+
+.rc-play {
+  min-width: 74px;
+}
+
+.rc-group {
+  display: flex;
+  gap: 4px;
+}
+
+.rc-chip.on {
+  background: rgba(255, 107, 53, 0.18);
+  border-color: #ff6b35;
+  color: #ffb38a;
+}
+
+.rc-select {
+  margin-left: auto;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  outline: none;
+}
+
 .new-route {
   margin-bottom: 12px;
 }

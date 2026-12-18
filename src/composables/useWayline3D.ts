@@ -4,7 +4,7 @@ import { lineString, length, bearing } from '@turf/turf';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import type { Waypoint, RouteDefaults } from '../types';
 import { DEFAULT_AGL, DEFAULT_SPEED, DEFAULT_PITCH } from '../types';
-import { routeTimeSeconds, plannedPosAtTime } from '../simulate';
+import { routeTimeSeconds, sampleRoute } from '../simulate';
 
 export interface Wayline3DOptions {
   cesiumIonToken?: string;
@@ -63,7 +63,28 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
 
   const pipActive = computed(() => selectedId.value !== null);
   const previewing = ref(false);
-  const roaming = ref(false);
+
+  /** 漫游相机模式：跟随 / 第一人称 / 自由 */
+  type RoamCameraMode = 'chase' | 'fpv' | 'free';
+
+  const roamState = reactive({
+    active: false,
+    playing: false,
+    /** 播放进度 0~1 */
+    progress: 0,
+    /** 已播时长（秒） */
+    elapsed: 0,
+    /** 总时长（秒） */
+    total: 0,
+    speedFactor: 1,
+    loop: false,
+    cameraMode: 'chase' as RoamCameraMode,
+    segIndex: 1,
+    segCount: 0,
+    agl: 0,
+    speed: 0,
+  });
+  const roaming = computed(() => roamState.active);
 
   onMounted(() => {
     if (options.cesiumIonToken) {
@@ -575,54 +596,136 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     });
   }
 
-  function roamRoute(wps: Waypoint[]) {
+  // ---------------- 漫游引擎（播放 / 暂停 / 拖动 / 倍速 / 循环 / 相机模式） ----------------
+
+  let roamWps: Waypoint[] = [];
+  let lastFrameTs = 0;
+
+  function startRoam(wps: Waypoint[]) {
     if (!viewer || wps.length < 2) return;
-    if (roaming.value) {
-      stopRoam();
-      return;
-    }
+    const total = routeTimeSeconds(wps);
+    if (!Number.isFinite(total) || total <= 0) return;
+
     previewRoute(wps);
-    roaming.value = true;
+    roamWps = wps;
+    roamState.total = total;
+    roamState.elapsed = 0;
+    roamState.progress = 0;
+    roamState.segCount = wps.length - 1;
+    roamState.active = true;
+    roamState.playing = true;
+
     ensureDroneEntity();
-
-    const T = routeTimeSeconds(wps);
-    if (!Number.isFinite(T) || T <= 0) {
-      roaming.value = false;
-      return;
-    }
-
-    // 先给无人机一个合法初始位置，避免首帧实体无坐标
-    const first = plannedPosAtTime(wps, 0);
-    droneEntity!.position = new Cesium.ConstantPositionProperty(
-      Cesium.Cartesian3.fromDegrees(first.lon, first.lat, first.agl)
-    );
     droneEntity!.show = true;
 
-    // 中断 flyToRoute 的相机飞行，避免和 lookAt 抢相机导致矩阵 NaN
+    // 中断 flyToRoute 的相机飞行，避免和漫游相机抢同一帧
     viewer.camera.cancelFlight();
     viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
 
-    const start = performance.now();
-    const duration = Math.min(60000, Math.max(5000, T * 1000));
+    applyRoamFrame(0);
+    lastFrameTs = performance.now();
+    scheduleRoam();
+  }
 
-    const step = (now: number) => {
-      const p = Math.min((now - start) / duration, 1);
-      const next = plannedPosAtTime(wps, p * T);
-      const pos = Cesium.Cartesian3.fromDegrees(next.lon, next.lat, next.agl);
-      if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) {
-        stopRoam();
-        return;
+  function scheduleRoam() {
+    if (roamAnimId !== null) return;
+    roamAnimId = requestAnimationFrame(roamTick);
+  }
+
+  function roamTick(now: number) {
+    roamAnimId = null;
+    if (!roamState.active) return;
+
+    const dt = Math.min((now - lastFrameTs) / 1000, 0.25);
+    lastFrameTs = now;
+
+    if (roamState.playing) {
+      let e = roamState.elapsed + dt * roamState.speedFactor;
+      if (e >= roamState.total) {
+        if (roamState.loop) {
+          e = roamState.total > 0 ? e % roamState.total : 0;
+        } else {
+          e = roamState.total;
+          roamState.playing = false;
+        }
       }
-      droneEntity!.position = new Cesium.ConstantPositionProperty(pos);
-      // 注意：必须传 Cartesian3 本体，不能传 entity.position（那是 PositionProperty）
-      viewer!.camera.lookAt(pos, new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-35), 600));
-      if (p < 1) {
-        roamAnimId = requestAnimationFrame(step);
-      } else {
-        roaming.value = false;
+      roamState.elapsed = e;
+      roamState.progress = roamState.total > 0 ? e / roamState.total : 0;
+      applyRoamFrame(e);
+    }
+
+    if (roamState.active && roamState.playing) scheduleRoam();
+  }
+
+  /** 把无人机放到 t 时刻（秒）的位置，并按相机模式更新主视图 */
+  function applyRoamFrame(t: number) {
+    if (!viewer || !droneEntity || roamWps.length < 2) return;
+    const s = sampleRoute(roamWps, t);
+    const pos = Cesium.Cartesian3.fromDegrees(s.lon, s.lat, s.agl);
+    if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) {
+      stopRoam();
+      return;
+    }
+
+    droneEntity.position = new Cesium.ConstantPositionProperty(pos);
+    roamState.agl = s.agl;
+    roamState.speed = s.speed;
+    roamState.segIndex = s.index + 1;
+
+    const heading = Cesium.Math.toRadians(s.heading);
+    const pitch = Cesium.Math.toRadians(s.index < roamWps.length - 1 ? roamWps[s.index].gimbalPitch : -45);
+
+    if (roamState.cameraMode === 'chase') {
+      viewer.camera.lookAt(pos, new Cesium.HeadingPitchRange(heading, Cesium.Math.toRadians(-35), 500));
+    } else if (roamState.cameraMode === 'fpv') {
+      viewer.camera.setView({ destination: pos, orientation: { heading, pitch, roll: 0 } });
+    }
+    // free：不接管相机，由用户自由操作
+  }
+
+  function toggleRoamPlay() {
+    if (!roamState.active) return;
+    if (roamState.playing) {
+      roamState.playing = false;
+      if (roamAnimId !== null) {
+        cancelAnimationFrame(roamAnimId);
+        roamAnimId = null;
       }
-    };
-    roamAnimId = requestAnimationFrame(step);
+      return;
+    }
+    // 播完再点播放 → 从头开始
+    if (roamState.elapsed >= roamState.total) {
+      roamState.elapsed = 0;
+      roamState.progress = 0;
+      applyRoamFrame(0);
+    }
+    roamState.playing = true;
+    lastFrameTs = performance.now();
+    scheduleRoam();
+  }
+
+  /** 拖动进度条跳转（p: 0~1） */
+  function seekRoam(p: number) {
+    if (!roamState.active) return;
+    const ratio = Math.min(Math.max(p, 0), 1);
+    roamState.progress = ratio;
+    roamState.elapsed = ratio * roamState.total;
+    applyRoamFrame(roamState.elapsed);
+  }
+
+  function setRoamSpeed(factor: number) {
+    roamState.speedFactor = factor;
+  }
+
+  function toggleRoamLoop() {
+    roamState.loop = !roamState.loop;
+  }
+
+  function setRoamCameraMode(mode: RoamCameraMode) {
+    roamState.cameraMode = mode;
+    // 从跟随切走时解除 lookAt 的参考系锁定
+    if (mode !== 'chase' && viewer) viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+    applyRoamFrame(roamState.elapsed);
   }
 
   function stopRoam() {
@@ -630,7 +733,11 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
       cancelAnimationFrame(roamAnimId);
       roamAnimId = null;
     }
-    roaming.value = false;
+    roamState.active = false;
+    roamState.playing = false;
+    roamState.elapsed = 0;
+    roamState.progress = 0;
+    roamWps = [];
     if (droneEntity) droneEntity.show = false;
     // 解除 lookAt 锁定的相机参考系，恢复正常自由视角
     if (viewer) viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
@@ -644,6 +751,7 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     pipActive,
     previewing,
     roaming,
+    roamState,
     addWaypoint,
     removeWaypoint,
     clearAll,
@@ -652,7 +760,13 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     syncSelectedToDefaults,
     resetSelectedToDefaults,
     previewRoute,
-    roamRoute,
+    startRoam,
+    toggleRoamPlay,
+    seekRoam,
+    setRoamSpeed,
+    toggleRoamLoop,
+    setRoamCameraMode,
+    stopRoam,
     clearPreview,
   };
 }

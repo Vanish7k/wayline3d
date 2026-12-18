@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useWayline3D } from './composables/useWayline3D';
 import { CESIUM_ION_TOKEN } from './config';
 import { buildRouteKml, parseKml } from './kml';
@@ -22,7 +22,7 @@ const {
   routeDistanceKm,
   pipActive,
   previewing,
-  roaming,
+  roamState,
   addWaypoint,
   removeWaypoint,
   clearAll,
@@ -31,7 +31,13 @@ const {
   syncSelectedToDefaults,
   resetSelectedToDefaults,
   previewRoute,
-  roamRoute,
+  startRoam,
+  toggleRoamPlay,
+  seekRoam,
+  setRoamSpeed,
+  toggleRoamLoop,
+  setRoamCameraMode,
+  stopRoam,
   clearPreview,
 } = useWayline3D(container, {
   cesiumIonToken: CESIUM_ION_TOKEN,
@@ -86,6 +92,36 @@ function saveCurrentRoute() {
 function removeRouteFromLibrary(id: string) {
   routes.value = deleteRoute(id);
 }
+
+// ---------------- 漫游控制 ----------------
+
+function fmtTime(sec: number) {
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function onSeek(e: Event) {
+  const v = Number((e.target as HTMLInputElement).value);
+  seekRoam(v / 1000);
+}
+
+function onCamChange(e: Event) {
+  setRoamCameraMode((e.target as HTMLSelectElement).value as 'chase' | 'fpv' | 'free');
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (!roamState.active) return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    toggleRoamPlay();
+  } else if (e.key === 'Escape') {
+    stopRoam();
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown));
+onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 
 // ---------------- KML ----------------
 
@@ -163,7 +199,7 @@ function formatCoord(v: number) {
             </div>
             <div class="route-actions">
               <button class="btn" @click.stop="previewRoute(r.waypoints)">预览</button>
-              <button class="btn" @click.stop="roamRoute(r.waypoints)">{{ roaming ? '停止' : '漫游' }}</button>
+              <button class="btn" @click.stop="startRoam(r.waypoints)">漫游</button>
               <button class="btn btn-primary" @click.stop="startEditRoute(r)">编辑</button>
             </div>
           </li>
@@ -285,6 +321,59 @@ function formatCoord(v: number) {
         <p v-else class="wp-empty">还没有航点，点击地图开始绘制</p>
       </section>
     </aside>
+
+    <!-- 漫游控制台 -->
+    <div id="roamingControl" class="roam-control" v-if="roamState.active">
+      <div class="rc-head">
+        <span class="rc-title">漫游控制</span>
+        <span class="rc-seg">航段 {{ roamState.segIndex }}/{{ roamState.segCount }}</span>
+        <span class="rc-readout">{{ roamState.agl.toFixed(0) }}m · {{ roamState.speed.toFixed(1) }}m/s</span>
+        <button class="rc-exit" title="退出漫游" @click="stopRoam">✕</button>
+      </div>
+
+      <input
+        class="rc-progress"
+        type="range"
+        min="0"
+        max="1000"
+        step="1"
+        :value="Math.round(roamState.progress * 1000)"
+        @input="onSeek"
+      />
+      <div class="rc-times">
+        <span>{{ fmtTime(roamState.elapsed) }}</span>
+        <span>{{ fmtTime(roamState.total) }}</span>
+      </div>
+
+      <div class="rc-actions">
+        <button class="btn btn-primary rc-play" @click="toggleRoamPlay">
+          {{ roamState.playing ? '⏸ 暂停' : '▶ 播放' }}
+        </button>
+        <button class="btn" @click="stopRoam">⏹ 停止</button>
+
+        <div class="rc-group">
+          <button
+            v-for="s in [0.5, 1, 2, 4]"
+            :key="s"
+            class="btn rc-chip"
+            :class="{ on: roamState.speedFactor === s }"
+            @click="setRoamSpeed(s)"
+          >
+            {{ s }}x
+          </button>
+        </div>
+
+        <button class="btn rc-chip" :class="{ on: roamState.loop }" @click="toggleRoamLoop">
+          🔁 循环
+        </button>
+
+        <select class="rc-select" :value="roamState.cameraMode" @change="onCamChange">
+          <option value="chase">跟随视角</option>
+          <option value="fpv">第一人称</option>
+          <option value="free">自由视角</option>
+        </select>
+      </div>
+    </div>
 
     <div class="pip" v-show="view === 'editor'">
       <div ref="pipContainer" class="pip-canvas"></div>
