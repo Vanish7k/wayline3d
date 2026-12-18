@@ -584,22 +584,38 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     previewRoute(wps);
     roaming.value = true;
     ensureDroneEntity();
-    const first = plannedPosAtTime(wps, 0);
-    (droneEntity as Cesium.Entity).position = Cesium.Cartesian3.fromDegrees(first.lon, first.lat, first.agl);
-    droneEntity!.show = true;
 
     const T = routeTimeSeconds(wps);
+    if (!Number.isFinite(T) || T <= 0) {
+      roaming.value = false;
+      return;
+    }
+
+    // 先给无人机一个合法初始位置，避免首帧实体无坐标
+    const first = plannedPosAtTime(wps, 0);
+    droneEntity!.position = new Cesium.ConstantPositionProperty(
+      Cesium.Cartesian3.fromDegrees(first.lon, first.lat, first.agl)
+    );
+    droneEntity!.show = true;
+
+    // 中断 flyToRoute 的相机飞行，避免和 lookAt 抢相机导致矩阵 NaN
+    viewer.camera.cancelFlight();
+    viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+
     const start = performance.now();
     const duration = Math.min(60000, Math.max(5000, T * 1000));
 
     const step = (now: number) => {
       const p = Math.min((now - start) / duration, 1);
-      const pos = plannedPosAtTime(wps, p * T);
-      (droneEntity as Cesium.Entity).position = Cesium.Cartesian3.fromDegrees(pos.lon, pos.lat, pos.agl);
-      viewer!.camera.lookAt(
-        (droneEntity as Cesium.Entity).position as Cesium.Cartesian3,
-        new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-35), 600)
-      );
+      const next = plannedPosAtTime(wps, p * T);
+      const pos = Cesium.Cartesian3.fromDegrees(next.lon, next.lat, next.agl);
+      if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) {
+        stopRoam();
+        return;
+      }
+      droneEntity!.position = new Cesium.ConstantPositionProperty(pos);
+      // 注意：必须传 Cartesian3 本体，不能传 entity.position（那是 PositionProperty）
+      viewer!.camera.lookAt(pos, new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-35), 600));
       if (p < 1) {
         roamAnimId = requestAnimationFrame(step);
       } else {
@@ -616,6 +632,8 @@ export function useWayline3D(container: Ref<HTMLElement | null>, options: Waylin
     }
     roaming.value = false;
     if (droneEntity) droneEntity.show = false;
+    // 解除 lookAt 锁定的相机参考系，恢复正常自由视角
+    if (viewer) viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
   }
 
   return {
