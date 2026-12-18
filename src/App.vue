@@ -189,23 +189,32 @@ function formatCoord(v: number) {
     <!-- 航线库页面 -->
     <aside v-if="view === 'library'" class="panel">
       <header class="panel-header">
-        <h1 class="panel-title">wayline3D</h1>
-        <p class="panel-sub">无人机航线管理 · 航线库</p>
+        <div class="brand">
+          <span class="brand-mark">W</span>
+          <div class="brand-text">
+            <h1 class="panel-title">WAYLINE<span class="brand-accent">3D</span></h1>
+            <p class="panel-sub">UAV Route Ops · 航线库</p>
+          </div>
+        </div>
+        <span class="sys"><span class="sys-dot"></span>SYSTEM ONLINE</span>
       </header>
 
-      <button class="btn btn-primary btn-block new-route" @click="startNewRoute">＋ 新建航线</button>
+      <button class="btn btn-primary btn-block new-route" @click="startNewRoute">
+        <span class="plus">+</span> 新建航线
+      </button>
 
       <section class="section">
-        <h2 class="section-title">航线库</h2>
+        <h2 class="section-title"><span class="sec-idx">01</span>航线库<span class="sec-line"></span></h2>
         <ul class="route-list" v-if="routes.length">
-          <li v-for="r in routes" :key="r.id" class="route-item">
+          <li v-for="(r, i) in routes" :key="r.id" class="route-item">
+            <span class="route-idx">{{ String(i + 1).padStart(2, '0') }}</span>
             <div class="route-main" @click="startEditRoute(r)">
               <span class="route-name">{{ r.name }}</span>
               <button v-if="!r.preset" class="wp-del" @click.stop="removeRouteFromLibrary(r.id)" title="删除">✕</button>
             </div>
             <div class="route-meta">
-              <span v-if="r.preset" class="route-preset">示例</span>
-              {{ r.waypoints.length }} 航点
+              <span v-if="r.preset" class="meta-chip preset">示例</span>
+              <span class="meta-chip">{{ r.waypoints.length }} 航点</span>
             </div>
             <div class="route-actions">
               <button class="btn" @click.stop="previewRoute(r.waypoints)">预览</button>
@@ -214,11 +223,13 @@ function formatCoord(v: number) {
             </div>
           </li>
         </ul>
-        <p v-else class="wp-empty">航线库为空，点击「新建航线」开始</p>
+        <p v-else class="wp-empty">航线库为空<br />点击「新建航线」开始规划</p>
       </section>
 
-      <div class="hint">
-        <p>🗂️ 选择一条航线编辑，或新建航线</p>
+      <div class="keys">
+        <p><kbd>点击</kbd> 选择航线进入编辑</p>
+        <p><kbd>预览</kbd> 仅在图上查看航线</p>
+        <p><kbd>漫游</kbd> 沿航线飞行演示</p>
       </div>
     </aside>
 
@@ -226,11 +237,11 @@ function formatCoord(v: number) {
     <aside v-else class="panel">
       <header class="panel-header">
         <div class="editor-top">
-          <button class="btn" @click="backToLibrary" title="返回航线库">←</button>
+          <button class="btn icon-btn" @click="backToLibrary" title="返回航线库">←</button>
           <input v-model="routeName" class="route-input editor-name" placeholder="航线名称" />
           <button class="btn btn-primary" @click="saveCurrentRoute" :disabled="waypoints.length < 2">保存</button>
         </div>
-        <p class="panel-sub">航点航线编辑 · 点击地图添加航点</p>
+        <p class="panel-sub">Waypoint Editor · 航点航线编辑</p>
       </header>
 
       <div class="toolbar">
@@ -239,24 +250,24 @@ function formatCoord(v: number) {
         <button class="btn btn-danger" @click="clearAll" :disabled="!waypoints.length">清空</button>
       </div>
 
-      <div class="hint">
-        <p>🖱️ 点击地图添加航点，自动连线</p>
-        <p>✋ 拖拽航点调整位置，点击航点选中</p>
+      <div class="keys">
+        <p><kbd>LMB</kbd> 点击地图添加航点</p>
+        <p><kbd>拖拽</kbd> 调整航点位置</p>
       </div>
 
       <section class="stats">
         <div class="stat">
           <span class="stat-num">{{ waypoints.length }}</span>
-          <span class="stat-label">航点</span>
+          <span class="stat-label">Waypoints 航点</span>
         </div>
         <div class="stat">
           <span class="stat-num">{{ routeDistanceKm.toFixed(2) }}</span>
-          <span class="stat-label">里程 (km)</span>
+          <span class="stat-label">Distance 里程 km</span>
         </div>
       </section>
 
       <section class="section">
-        <h2 class="section-title">全局航线参数</h2>
+        <h2 class="section-title"><span class="sec-idx">01</span>全局航线参数<span class="sec-line"></span></h2>
         <div class="row">
           <label class="row-label">
             离地拍摄高度 <span class="val">{{ defaults.agl }}m</span>
@@ -281,9 +292,14 @@ function formatCoord(v: number) {
       </section>
 
       <section class="section" v-if="selectedWaypoint">
-        <h2 class="section-title">单航点参数 · WP-{{ selectedWaypoint.id }}</h2>
-        <span v-if="isOverride(selectedWaypoint)" class="badge">已覆盖全局</span>
-        <span v-else class="badge badge-eq">与全局一致</span>
+        <h2 class="section-title">
+          <span class="sec-idx">02</span>单航点参数<span class="sec-line"></span>
+        </h2>
+        <div class="wp-head">
+          <span class="wp-head-id">WP-{{ String(selectedWaypoint.id).padStart(2, '0') }}</span>
+          <span v-if="isOverride(selectedWaypoint)" class="badge">已覆盖全局</span>
+          <span v-else class="badge badge-eq">与全局一致</span>
+        </div>
 
         <div class="row">
           <label class="row-label">
@@ -312,7 +328,7 @@ function formatCoord(v: number) {
       </section>
 
       <section class="section">
-        <h2 class="section-title">航点列表</h2>
+        <h2 class="section-title"><span class="sec-idx">03</span>航点列表<span class="sec-line"></span></h2>
         <ul class="wp-list" v-if="waypoints.length">
           <li
             v-for="wp in waypoints"
@@ -335,9 +351,11 @@ function formatCoord(v: number) {
     <!-- 漫游控制台 -->
     <div id="roamingControl" class="roam-control" v-if="roamState.active">
       <div class="rc-head">
-        <span class="rc-title">漫游控制</span>
+        <span class="rc-title">Roaming</span>
         <span class="rc-seg">航段 {{ roamState.segIndex }}/{{ roamState.segCount }}</span>
-        <span class="rc-readout">{{ roamState.agl.toFixed(0) }}m · {{ roamState.speed.toFixed(1) }}m/s</span>
+        <span class="rc-readout">
+          ALT {{ roamState.agl.toFixed(0) }}m · SPD {{ roamState.speed.toFixed(1) }}m/s
+        </span>
         <button class="rc-exit" title="退出漫游" @click="stopRoam">✕</button>
       </div>
 
@@ -387,8 +405,10 @@ function formatCoord(v: number) {
 
     <div class="pip" v-show="view === 'editor' || roamState.active">
       <div ref="pipContainer" class="pip-canvas"></div>
+      <span class="pip-tag">FPV · CAM</span>
+      <div class="pip-cross" v-if="pipActive"></div>
       <div class="pip-overlay" v-if="!pipActive">
-        <span>👁️ 点击航点查看无人机视角</span>
+        <span>NO FEED<br />选中航点或开始漫游以接入图传</span>
       </div>
     </div>
 
